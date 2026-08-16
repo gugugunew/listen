@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <meta name="theme-color" content="#1a1a1a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Sentence Flow</title>
+    <style>
+        :root {
+            --safe-top: env(safe-area-inset-top, 0px);
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
+            --text-primary: rgba(255, 255, 255, 0.97);
+            --text-secondary: rgba(255, 255, 255, 0.68);
+            --text-tertiary: rgba(255, 255, 255, 0.42);
+            --glass-fill: rgba(255, 255, 255, 0.14);
+            --glass-border: rgba(255, 255, 255, 0.18);
+            --accent-pink: #ff375f;
+            --space-1: 8px;
+            --space-2: 16px;
+            --space-3: 24px;
+            --radius-sm: 10px;
+            --radius-md: 14px;
+            --radius-lg: 22px;
+            --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+            --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+            --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+            --dur-fast: 0.18s;
+            --dur-base: 0.32s;
+            --dur-slow: 0.5s;
+            --lyric-size: clamp(28px, 7.8vw, 46px);
+        }
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html, body {
+            height: 100%;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+            background: #1a1a1a;
+            color: var(--text-primary);
+            -webkit-font-smoothing: antialiased;
+        }
+        button { font-family: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+        .bg-layer {
+            position: fixed;
+            inset: -64px;
+            z-index: 0;
+            background-size: cover;
+            background-position: center;
+            transform: scale(1.2);
+            filter: blur(50px) brightness(0.58) saturate(1.1);
+            opacity: 0;
+            transition: opacity var(--dur-slow) var(--ease-standard);
+        }
+        .bg-layer.is-active { opacity: 1; }
+        .vignette {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            background:
+                radial-gradient(150% 120% at 50% 55%,
+                    rgba(0,0,0,0) 0%,
+                    rgba(0,0,0,0.22) 55%,
+                    rgba(0,0,0,0.48) 100%);
+            pointer-events: none;
+        }
+        .noise {
+            position: fixed;
+            inset: 0;
+            z-index: 2;
+            opacity: 0.035;
+            pointer-events: none;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+        }
+        .app {
+            position: relative;
+            z-index: 10;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            padding: calc(var(--safe-top) + 18px) var(--space-3) calc(var(--safe-bottom) + 14px);
+        }
+        .top-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+            margin-bottom: 0;
+            position: relative;
+            z-index: 12;
+        }
+        .now-playing {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            min-width: 0;
+        }
+        .now-playing__art {
+            width: 68px;
+            height: 68px;
+            border-radius: var(--radius-sm);
+            background-size: cover;
+            background-position: center;
+            box-shadow: 0 5px 18px rgba(0,0,0,0.18);
+            flex-shrink: 0;
+            transition: background-image var(--dur-base) var(--ease-standard);
+        }
+        .now-playing__meta { min-width: 0; }
+        .now-playing__title {
+            font-size: 16px;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .now-playing__subtitle {
+            font-size: 13px;
+            color: rgba(255,255,255,0.68);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .top-actions {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            flex-shrink: 0;
+        }
+        .icon-button {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-primary);
+            transition: transform var(--dur-fast) var(--ease-spring),
+                        opacity var(--dur-fast) var(--ease-standard);
+        }
+        .icon-button:active { transform: scale(0.82); opacity: 0.65; }
+        .icon-button svg { width: 26px; height: 26px; fill: currentColor; }
+        .icon-button--more svg { width: 28px; height: 28px; }
+        .lyrics {
+            flex: 1;
+            position: relative;
+            margin: 0;
+            overflow: hidden;
+        }
+        .lyrics__scroll {
+            height: 100%;
+            overflow-y: auto;
+            overflow-x: hidden;
+            list-style: none;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+            padding: 44vh 18px 48vh;
+            scroll-behavior: smooth;
+        }
+        .lyrics__scroll::-webkit-scrollbar { display: none; }
+        .lyric-line {
+            display: block;
+            width: 100%;
+            text-align: left;
+            padding: 22px 0;
+            font-size: var(--lyric-size);
+            font-weight: 700;
+            line-height: 1.26;
+            letter-spacing: -0.026em;
+            color: var(--text-primary);
+            transform-origin: left center;
+            transition: filter var(--dur-base) var(--ease-standard),
+                        opacity var(--dur-base) var(--ease-standard),
+                        transform var(--dur-base) var(--ease-spring),
+                        color var(--dur-base) var(--ease-standard);
+        }
+        .lyric-line.is-active {
+            font-weight: 800;
+            opacity: 1;
+            filter: blur(0);
+            transform: scale(1.02);
+        }
+        .lyric-line.is-near {
+            opacity: 0.42;
+            filter: blur(4px);
+            transform: scale(0.97);
+            color: var(--text-secondary);
+        }
+        .lyric-line.is-far {
+            opacity: 0.16;
+            filter: blur(8px);
+            transform: scale(0.94);
+            color: var(--text-tertiary);
+        }
+        .lyric-line.is-distant {
+            opacity: 0;
+            filter: blur(14px);
+            transform: scale(0.9);
+        }
+        .lyric-line__translation {
+            display: block;
+            margin-top: 10px;
+            font-family: inherit;
+            font-size: 0.44em;
+            font-weight: 500;
+            line-height: 1.42;
+            color: var(--text-secondary);
+            opacity: 0;
+            transform: translateY(8px);
+            filter: blur(4px);
+            transition: opacity var(--dur-base) var(--ease-standard),
+                        transform var(--dur-base) var(--ease-emphasized),
+                        filter var(--dur-base) var(--ease-standard);
+        }
+        .lyric-line.is-active .lyric-line__translation {
+            opacity: 0.78;
+            transform: translateY(0);
+            filter: blur(0);
+        }
+        .lyric-line.is-active .lyric-line__translation.is-hidden {
+            opacity: 0;
+            transform: translateY(8px);
+            filter: blur(8px);
+        }
+        .controls {
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding-top: 2px;
+        }
+        .scrubber { width: 100%; }
+        .scrubber__track {
+            height: 4px;
+            border-radius: 2px;
+            background: rgba(255,255,255,0.18);
+            overflow: hidden;
+            cursor: pointer;
+        }
+        .scrubber__fill {
+            height: 100%;
+            width: 0%;
+            background: rgba(255,255,255,0.92);
+            border-radius: 2px;
+            transition: width var(--dur-base) var(--ease-standard);
+        }
+        .scrubber__labels {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 7px;
+            font-size: 12px;
+            font-weight: 500;
+            letter-spacing: 0.02em;
+            color: var(--text-tertiary);
+        }
+        .transport {
+            display: flex;
+            align-items: center;
+            justify-content: space-evenly;
+            padding: 10px 0 6px;
+        }
+        .transport__btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-primary);
+            transition: transform var(--dur-fast) var(--ease-spring),
+                        opacity var(--dur-fast) var(--ease-standard);
+        }
+        .transport__btn:active { transform: scale(0.82); opacity: 0.7; }
+        .transport__btn svg { fill: currentColor; }
+        .transport__btn--skip { width: 68px; height: 68px; }
+        .transport__btn--skip svg { width: 54px; height: 54px; }
+        .transport__play { width: 68px; height: 68px; }
+        .transport__play svg { width: 60px; height: 60px; margin-left: 5px; }
+        .transport__play.is-playing svg { margin-left: 0; }
+        .aux {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 2px 12px 0;
+        }
+        .aux__btn {
+            width: 68px;
+            height: 68px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-secondary);
+            background: transparent;
+            border: 1px solid transparent;
+            backdrop-filter: none;
+            transition: transform var(--dur-fast) var(--ease-spring),
+                        color var(--dur-fast) var(--ease-standard),
+                        background var(--dur-fast) var(--ease-standard),
+                        border-color var(--dur-fast) var(--ease-standard);
+        }
+        .aux__btn:active { transform: scale(0.82); }
+        .aux__btn.is-active {
+            color: var(--text-primary);
+            background: var(--glass-fill);
+            border-color: var(--glass-border);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+        }
+        .aux__btn.is-active svg { fill: var(--text-primary); }
+        .aux__btn svg { width: 35px; height: 35px; fill: currentColor; }
+        .aux__btn--lyrics svg { fill: currentColor; }
+        .sheet-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            display: none;
+            background: rgba(0,0,0,0.4);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+        }
+        .sheet-backdrop.is-open { display: block; }
+        .sheet {
+            position: absolute;
+            left: 0; right: 0; bottom: 0;
+            background: rgba(38,38,40,0.94);
+            backdrop-filter: blur(28px);
+            -webkit-backdrop-filter: blur(28px);
+            border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+            padding: var(--space-2) var(--space-2) calc(var(--safe-bottom) + var(--space-3));
+            transform: translateY(100%);
+            transition: transform var(--dur-slow) var(--ease-emphasized);
+        }
+        .sheet-backdrop.is-open .sheet { transform: translateY(0); }
+        .sheet__header {
+            display: flex;
+            align-items: center;
+            gap: var(--space-2);
+            padding: 8px 10px 18px;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+            margin-bottom: 8px;
+        }
+        .sheet__art {
+            width: 46px; height: 46px;
+            border-radius: 10px;
+            background-size: cover;
+            background-position: center;
+            flex-shrink: 0;
+        }
+        .sheet__title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+        .sheet__subtitle { font-size: 13px; color: var(--text-tertiary); }
+        .sheet__item {
+            display: flex;
+            align-items: center;
+            gap: var(--space-2);
+            width: 100%;
+            padding: 16px 10px;
+            border-radius: var(--radius-sm);
+            color: var(--text-primary);
+            text-align: left;
+            font-size: 16px;
+            font-weight: 500;
+            transition: background var(--dur-fast) var(--ease-standard);
+        }
+        .sheet__item:active { background: rgba(255,255,255,0.08); }
+        .sheet__item svg { width: 24px; height: 24px; fill: currentColor; flex-shrink: 0; }
+        .sheet__cancel {
+            margin-top: 10px;
+            padding: 16px;
+            width: 100%;
+            text-align: center;
+            background: rgba(255,255,255,0.12);
+            border-radius: 14px;
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text-primary);
+            transition: background var(--dur-fast) var(--ease-standard);
+        }
+        .sheet__cancel:active { background: rgba(255,255,255,0.2); }
+        .done {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: var(--space-3);
+            background: rgba(0,0,0,0.7);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+        }
+        .done.is-open { display: flex; }
+        .done__title { font-size: 30px; font-weight: 800; margin-bottom: 10px; }
+        .done__text { font-size: 16px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 28px; }
+        .done__button {
+            padding: 15px 38px;
+            border-radius: var(--radius-md);
+            background: var(--text-primary);
+            color: #1a1a1a;
+            font-size: 16px;
+            font-weight: 700;
+            transition: transform var(--dur-fast) var(--ease-spring);
+        }
+        .done__button:active { transform: scale(0.95); }
+        @keyframes rise {
+            from { opacity: 0; transform: translateY(16px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        .enter { animation: rise var(--dur-slow) var(--ease-emphasized) both; }
+        @media (min-width: 768px) {
+            .app { max-width: 740px; margin: 0 auto; padding: calc(var(--safe-top) + 22px) var(--space-3) calc(var(--safe-bottom) + 18px); }
+        }
+        @media (min-width: 1024px) {
+            .app { max-width: 820px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="bg-layer is-active" id="bgActive"></div>
+    <div class="bg-layer" id="bgPending"></div>
+    <div class="vignette"></div>
+    <div class="noise"></div>
+
+    <div class="app">
+        <header class="top-bar">
+            <div class="now-playing">
+                <div class="now-playing__art" id="artwork"></div>
+                <div class="now-playing__meta">
+                    <div class="now-playing__title" id="npTitle">Sentence Flow</div>
+                    <div class="now-playing__subtitle" id="npSubtitle">10 sentences</div>
+                </div>
+            </div>
+            <div class="top-actions">
+                <button class="icon-button icon-button--more" id="moreButton" aria-label="更多选项">
+                    <svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+                </button>
+            </div>
+        </header>
+
+        <main class="lyrics" id="lyricsRegion">
+            <ul class="lyrics__scroll" id="lyricsScroll"></ul>
+        </main>
+
+        <footer class="controls">
+            <div class="scrubber">
+                <div class="scrubber__track" id="scrubberTrack">
+                    <div class="scrubber__fill" id="scrubberFill"></div>
+                </div>
+                <div class="scrubber__labels">
+                    <span id="scrubberCurrent">1</span>
+                    <span id="scrubberRemaining">9 left</span>
+                </div>
+            </div>
+
+            <div class="transport">
+                <button class="transport__btn transport__btn--skip" id="prevButton" aria-label="上一句">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M11.5 5.15c0-.95-1.15-1.55-1.95-.95l-7.2 5.1c-.7.5-.7 1.5 0 2l7.2 5.1c.8.6 1.95 0 1.95-.95V5.15z"/>
+                        <path d="M20.5 5.15c0-.95-1.15-1.55-1.95-.95l-7.2 5.1c-.7.5-.7 1.5 0 2l7.2 5.1c.8.6 1.95 0 1.95-.95V5.15z"/>
+                    </svg>
+                </button>
+                <button class="transport__btn transport__play" id="playButton" aria-label="播放或暂停">
+                    <svg viewBox="0 0 24 24" id="playIcon"><path d="M7.8 4.45c-.95-.6-2.2 0-2.2 1.1v13c0 1.1 1.25 1.7 2.2 1.1l11.5-6.5c.9-.55.9-1.85 0-2.4L7.8 4.45z"/></svg>
+                </button>
+                <button class="transport__btn transport__btn--skip" id="nextButton" aria-label="下一句">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M12.5 18.85c0 .95 1.15 1.55 1.95.95l7.2-5.1c.7-.5.7-1.5 0-2l-7.2-5.1c-.8-.6-1.95 0-1.95.95v11z"/>
+                        <path d="M3.5 18.85c0 .95 1.15 1.55 1.95.95l7.2-5.1c.7-.5.7-1.5 0-2l-7.2-5.1c-.8-.6-1.95 0-1.95.95v11z"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="aux">
+                <button class="aux__btn aux__btn--lyrics is-active" id="translationButton" aria-label="显示或隐藏翻译">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M20 3H4c-1.1 0-2 .9-2 2v11c0 1.1.9 2 2 2h4.5l3.5 3.5 3.5-3.5H20c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/>
+                        <rect x="6" y="8.5" width="8" height="1.8" rx="0.9" opacity="0.7"/>
+                        <rect x="6" y="12.7" width="11" height="1.8" rx="0.9" opacity="0.7"/>
+                    </svg>
+                </button>
+                <button class="aux__btn aux__btn--fav" id="favButton" aria-label="收藏当前句子">
+                    <svg viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+                </button>
+                <button class="aux__btn" id="listButton" aria-label="回到当前句">
+                    <svg viewBox="0 0 24 24"><path d="M4 10.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm0-6c-.83 0-1.5.67-1.5 1.5S3.17 7.5 4 7.5 5.5 6.83 5.5 6 4.83 4.5 4 4.5zm0 12c-.83 0-1.5.68-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zM7 19h14v-2H7v2zm0-6h14v-2H7v2zm0-8v2h14V5H7z"/></svg>
+                </button>
+            </div>
+        </footer>
+    </div>
+
+    <div class="sheet-backdrop" id="sheetBackdrop">
+        <div class="sheet" role="dialog" aria-modal="true">
+            <div class="sheet__header">
+                <div class="sheet__art" id="sheetArt"></div>
+                <div>
+                    <div class="sheet__title" id="sheetTitle">Sentence</div>
+                    <div class="sheet__subtitle" id="sheetSubtitle">Sentence Flow</div>
+                </div>
+            </div>
+            <button class="sheet__item" id="menuFav">
+                <svg viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+                <span id="menuFavLabel">收藏句子</span>
+            </button>
+            <button class="sheet__item" id="menuTranslate">
+                <svg viewBox="0 0 24 24"><path d="M12.87 15.07l-2.54-2.51.03-.03c1.74-1.94 2.98-4.17 3.71-6.53H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"/></svg>
+                <span id="menuTranslateLabel">隐藏翻译</span>
+            </button>
+            <button class="sheet__item" id="menuShare">
+                <svg viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z"/></svg>
+                <span>分享句子</span>
+            </button>
+            <button class="sheet__item" id="menuCopy">
+                <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+                <span>复制句子</span>
+            </button>
+            <button class="sheet__cancel" id="sheetCancel">取消</button>
+        </div>
+    </div>
+
+    <div class="done" id="doneScreen">
+        <div class="done__title">今日聆听完成</div>
+        <div class="done__text" id="doneText">已听完 10 个句子，继续加油！</div>
+        <button class="done__button" id="doneRestart">再来一组</button>
+    </div>
+
+    <script>
+        'use strict';
+        const SENTENCES = [
+            { en: "I am one day older than my father was.",        zh: "我比我父亲当年多活了一天。",       image: "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=800&q=80" },
+            { en: "For the people I love, I'm an amateur psychologist.", zh: "为了我爱的人，我成了业余心理学家。", image: "https://images.unsplash.com/photo-1511671782779-c97d3d57bc86?w=800&q=80" },
+            { en: "The best way to predict the future is to create it.", zh: "预测未来最好的方式就是去创造它。",   image: "https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?w=800&q=80" },
+            { en: "Life is what happens when you're busy making other plans.", zh: "生活总在你忙于计划时悄然发生。",   image: "https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=800&q=80" },
+            { en: "We are all in the gutter, but some of us look at the stars.", zh: "我们都身处阴沟，仍有人仰望星空。", image: "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=800&q=80" },
+            { en: "The only impossible journey is the one you never begin.", zh: "唯一不可能的旅程，是从未启程的那段。", image: "https://images.unsplash.com/photo-1469474968028-56623f02e42e?w=800&q=80" },
+            { en: "In the middle of difficulty lies opportunity.",     zh: "困境之中，往往蕴藏着机遇。",         image: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800&q=80" },
+            { en: "Do not go gentle into that good night.",          zh: "不要温和地走进那个良夜。",           image: "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=800&q=80" },
+            { en: "It does not matter how slowly you go, as long as you do not stop.", zh: "只要不停下，走多慢都不要紧。",     image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80" },
+            { en: "Everything you can imagine is real.",            zh: "你能想象到的一切，都是真实的。",       image: "https://images.unsplash.com/photo-1513364776144-60967b0f800f?w=800&q=80" }
+        ];
+        const ICON_PLAY = '<path d="M7.8 4.45c-.95-.6-2.2 0-2.2 1.1v13c0 1.1 1.25 1.7 2.2 1.1l11.5-6.5c.9-.55.9-1.85 0-2.4L7.8 4.45z"/>';
+        const ICON_PAUSE = '<path d="M7.5 5.5C7.5 4.67 6.83 4 6 4s-1.5.67-1.5 1.5v13c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-13zm8 0c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v13c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-13z"/>';
+        let currentIndex = 0;
+        let favorites = new Set();
+        let listened = new Set();
+        let isPlaying = false;
+        let showTranslation = true;
+        let activeLayerIsA = true;
+        const $ = (id) => document.getElementById(id);
+        const bgActive = $('bgActive');
+        const bgPending = $('bgPending');
+        const artwork = $('artwork');
+        const lyricsScroll = $('lyricsScroll');
+        const scrubberFill = $('scrubberFill');
+        const scrubberCurrent = $('scrubberCurrent');
+        const scrubberRemaining = $('scrubberRemaining');
+        const playButton = $('playButton');
+        const playIcon = $('playIcon');
+        const favButton = $('favButton');
+        const sheetBackdrop = $('sheetBackdrop');
+        const sheetArt = $('sheetArt');
+        const sheetTitle = $('sheetTitle');
+        const doneScreen = $('doneScreen');
+        function preloadImage(url) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = img.onerror = () => resolve(url);
+                img.src = url;
+            });
+        }
+        async function crossfadeBackground(url) {
+            await preloadImage(url);
+            const incoming = activeLayerIsA ? bgPending : bgActive;
+            const outgoing = activeLayerIsA ? bgActive : bgPending;
+            incoming.style.backgroundImage = `url(${url})`;
+            incoming.classList.add('is-active');
+            outgoing.classList.remove('is-active');
+            activeLayerIsA = !activeLayerIsA;
+        }
+        function buildLyrics() {
+            const fragment = document.createDocumentFragment();
+            SENTENCES.forEach((item, index) => {
+                const li = document.createElement('li');
+                const line = document.createElement('button');
+                line.className = 'lyric-line enter';
+                line.dataset.index = String(index);
+                line.setAttribute('aria-label', item.en);
+                const en = document.createElement('span');
+                en.className = 'lyric-line__en';
+                en.textContent = item.en;
+                const zh = document.createElement('span');
+                zh.className = 'lyric-line__translation';
+                zh.textContent = item.zh;
+                line.append(en, zh);
+                li.append(line);
+                fragment.append(li);
+            });
+            lyricsScroll.append(fragment);
+            lyricsScroll.addEventListener('click', (e) => {
+                const line = e.target.closest('.lyric-line');
+                if (!line) return;
+                const idx = Number(line.dataset.index);
+                if (idx !== currentIndex) { stopAudio(); render(idx); }
+            });
+        }
+        function refreshLyricStates() {
+            const lines = lyricsScroll.querySelectorAll('.lyric-line');
+            lines.forEach((line, index) => {
+                const distance = Math.abs(index - currentIndex);
+                line.classList.remove('is-active', 'is-near', 'is-far', 'is-distant');
+                if (distance === 0) line.classList.add('is-active');
+                else if (distance === 1) line.classList.add('is-near');
+                else if (distance === 2) line.classList.add('is-far');
+                else line.classList.add('is-distant');
+                const zh = line.querySelector('.lyric-line__translation');
+                zh.classList.toggle('is-hidden', !showTranslation);
+            });
+        }
+        function centerActiveLine(smooth = true) {
+            const active = lyricsScroll.querySelector('.lyric-line.is-active');
+            if (!active) return;
+            const region = $('lyricsRegion');
+            const target = active.offsetTop - region.clientHeight / 2 + active.clientHeight / 2;
+            lyricsScroll.scrollTo({ top: target, behavior: smooth ? 'smooth' : 'auto' });
+        }
+        function render(index) {
+            currentIndex = index;
+            const item = SENTENCES[index];
+            refreshLyricStates();
+            centerActiveLine(true);
+            crossfadeBackground(item.image);
+            artwork.style.backgroundImage = `url(${item.image})`;
+            sheetArt.style.backgroundImage = `url(${item.image})`;
+            scrubberCurrent.textContent = String(index + 1);
+            scrubberRemaining.textContent = `${SENTENCES.length - index - 1} left`;
+            scrubberFill.style.width = `${((index + 1) / SENTENCES.length) * 100}%`;
+            updatePlayIcon();
+            updateFavButton();
+            updateSheetInfo();
+            saveProgress();
+        }
+        function updatePlayIcon() {
+            playIcon.innerHTML = isPlaying ? ICON_PAUSE : ICON_PLAY;
+            playButton.classList.toggle('is-playing', isPlaying);
+        }
+        function updateFavButton() {
+            favButton.classList.toggle('is-active', favorites.has(currentIndex));
+        }
+        function updateMenuFav() {
+            $('menuFavLabel').textContent = favorites.has(currentIndex) ? '取消收藏' : '收藏句子';
+        }
+        function toggleTranslation() {
+            showTranslation = !showTranslation;
+            $('translationButton').classList.toggle('is-active', showTranslation);
+            refreshLyricStates();
+            updateSheetInfo();
+        }
+        function updateSheetInfo() {
+            const item = SENTENCES[currentIndex];
+            sheetTitle.textContent = item.en.length > 34 ? item.en.slice(0, 34) + '…' : item.en;
+            $('menuTranslateLabel').textContent = showTranslation ? '隐藏翻译' : '显示翻译';
+            updateMenuFav();
+        }
+        function speak() {
+            if (!('speechSynthesis' in window)) return;
+            window.speechSynthesis.cancel();
+            const item = SENTENCES[currentIndex];
+            const utterance = new SpeechSynthesisUtterance(item.en);
+            utterance.lang = 'en-US';
+            utterance.rate = 0.9;
+            utterance.pitch = 1.05;
+            utterance.onstart = () => { isPlaying = true; updatePlayIcon(); };
+            utterance.onend = () => {
+                isPlaying = false;
+                listened.add(currentIndex);
+                saveProgress();
+                updatePlayIcon();
+                setTimeout(() => {
+                    if (!isPlaying && currentIndex < SENTENCES.length - 1) {
+                        render(currentIndex + 1);
+                        setTimeout(speak, 420);
+                    } else if (!isPlaying) { showDone(); }
+                }, 520);
+            };
+            utterance.onerror = () => { isPlaying = false; updatePlayIcon(); };
+            window.speechSynthesis.speak(utterance);
+        }
+        function togglePlay() { if (isPlaying) stopAudio(); else speak(); }
+        function stopAudio() {
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            isPlaying = false;
+            updatePlayIcon();
+        }
+        function nextSentence() { stopAudio(); if (currentIndex < SENTENCES.length - 1) render(currentIndex + 1); else showDone(); }
+        function prevSentence() { stopAudio(); if (currentIndex > 0) render(currentIndex - 1); }
+        function showDone() {
+            $('doneText').textContent = `已听完 ${SENTENCES.length} 个句子，其中 ${listened.size} 个已朗读，继续加油！`;
+            doneScreen.classList.add('is-open');
+        }
+        function openSheet() { updateSheetInfo(); sheetBackdrop.classList.add('is-open'); }
+        function closeSheet() { sheetBackdrop.classList.remove('is-open'); }
+        function shareCurrent() {
+            const { en, zh } = SENTENCES[currentIndex];
+            const text = `${en}\n${zh}`;
+            if (navigator.share) navigator.share({ title: 'Sentence Flow', text }).catch(() => {});
+            else { navigator.clipboard.writeText(text); alert('已复制到剪贴板'); }
+        }
+        function copyCurrent() {
+            const { en, zh } = SENTENCES[currentIndex];
+            navigator.clipboard.writeText(`${en}\n${zh}`).then(() => {
+                closeSheet();
+                setTimeout(() => alert('已复制到剪贴板'), 320);
+            }).catch(() => alert('复制失败'));
+        }
+        function saveProgress() {
+            localStorage.setItem('sentenceProgress', JSON.stringify({ index: currentIndex, favorites: [...favorites], listened: [...listened] }));
+        }
+        function loadProgress() {
+            try {
+                const saved = JSON.parse(localStorage.getItem('sentenceProgress'));
+                if (saved) {
+                    currentIndex = Math.min(saved.index || 0, SENTENCES.length - 1);
+                    favorites = new Set(saved.favorites || []);
+                    listened = new Set(saved.listened || []);
+                }
+            } catch (_) {}
+        }
+        $('nextButton').addEventListener('click', nextSentence);
+        $('prevButton').addEventListener('click', prevSentence);
+        playButton.addEventListener('click', togglePlay);
+        $('menuFav').addEventListener('click', () => {
+            if (favorites.has(currentIndex)) favorites.delete(currentIndex);
+            else favorites.add(currentIndex);
+            updateFavButton(); updateMenuFav(); saveProgress(); closeSheet();
+        });
+        $('translationButton').addEventListener('click', toggleTranslation);
+        favButton.addEventListener('click', () => {
+            if (favorites.has(currentIndex)) favorites.delete(currentIndex);
+            else favorites.add(currentIndex);
+            updateFavButton(); updateMenuFav(); saveProgress();
+        });
+        $('moreButton').addEventListener('click', openSheet);
+        $('sheetCancel').addEventListener('click', closeSheet);
+        sheetBackdrop.addEventListener('click', (e) => { if (e.target === sheetBackdrop) closeSheet(); });
+        $('menuTranslate').addEventListener('click', () => { toggleTranslation(); closeSheet(); });
+        $('menuShare').addEventListener('click', () => { shareCurrent(); closeSheet(); });
+        $('menuCopy').addEventListener('click', copyCurrent);
+        $('listButton').addEventListener('click', () => {
+            const btn = $('listButton');
+            btn.classList.add('is-active');
+            centerActiveLine(true);
+            setTimeout(() => btn.classList.remove('is-active'), 320);
+        });
+        $('doneRestart').addEventListener('click', () => { listened.clear(); doneScreen.classList.remove('is-open'); render(0); });
+        let isDragging = false;
+        let dragIndex = null;
+        function getClientX(e) { return e.touches && e.touches.length ? e.touches[0].clientX : e.clientX; }
+        function updateScrubberPreview(clientX) {
+            const rect = scrubberTrack.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+            const idx = Math.min(Math.floor(ratio * SENTENCES.length), SENTENCES.length - 1);
+            scrubberFill.style.width = `${ratio * 100}%`;
+            scrubberCurrent.textContent = String(idx + 1);
+            scrubberRemaining.textContent = `${SENTENCES.length - idx - 1} left`;
+            return idx;
+        }
+        function startDrag(e) {
+            isDragging = true;
+            scrubberFill.style.transition = 'none';
+            stopAudio();
+            dragIndex = updateScrubberPreview(getClientX(e));
+            currentIndex = dragIndex;
+            refreshLyricStates();
+            centerActiveLine(false);
+        }
+        function moveDrag(e) {
+            if (!isDragging) return;
+            if (e.cancelable && e.type === 'touchmove') e.preventDefault();
+            dragIndex = updateScrubberPreview(getClientX(e));
+            currentIndex = dragIndex;
+            refreshLyricStates();
+            centerActiveLine(false);
+        }
+        function endDrag() {
+            if (!isDragging) return;
+            isDragging = false;
+            scrubberFill.style.transition = '';
+            if (dragIndex !== null) { render(dragIndex); dragIndex = null; }
+        }
+        scrubberTrack.addEventListener('mousedown', startDrag);
+        scrubberTrack.addEventListener('touchstart', startDrag, { passive: false });
+        document.addEventListener('mousemove', moveDrag);
+        document.addEventListener('touchmove', moveDrag, { passive: false });
+        document.addEventListener('mouseup', endDrag);
+        document.addEventListener('touchend', endDrag);
+        let touchX = 0;
+        document.addEventListener('touchstart', (e) => { touchX = e.changedTouches[0].screenX; }, { passive: true });
+        document.addEventListener('touchend', (e) => {
+            const diff = touchX - e.changedTouches[0].screenX;
+            if (Math.abs(diff) > 60) diff > 0 ? nextSentence() : prevSentence();
+        }, { passive: true });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight') nextSentence();
+            else if (e.key === 'ArrowLeft') prevSentence();
+            else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+        });
+        $('npSubtitle').textContent = `${SENTENCES.length} sentences`;
+        loadProgress();
+        buildLyrics();
+        render(currentIndex);
+    </script>
+</body>
+</html>
